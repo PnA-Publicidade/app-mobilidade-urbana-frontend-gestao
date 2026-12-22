@@ -1,15 +1,8 @@
 <template>
   <q-page class="q-pa-md">
-    <CriarMidia @updated="onRequest" v-model="dialog.cadastrar" />
-    <EditarUsuario @updated="onRequest" v-model="dialog.editar" :usuarioId="usuarioId" />
-    <MostrarUsuario v-model="dialog.visualizar" />
-    <DocumentosUsuario :usuarioId="usuarioId" v-model="dialog.documentos" />
-    <ExcluirUsuario
-      :acao="openPress"
-      :data="usuarioSelecionado"
-      @deleted="onRequest"
-      v-model="dialog.excluir"
-    />
+    <CriarMidia @updated="aoCriar" v-model="dialog.cadastrar" />
+    <CidadesMidia v-model="dialog.cidades" :banner="bannerDasCidades" @updated="request" />
+    <VisualizarRegistro v-model="dialog.visualizar" tipo="midia" :registro="registroVisualizado" />
     <q-card>
       <q-table
         :rows="data"
@@ -69,6 +62,23 @@
               {{ props.row.titulo }}
             </q-td>
 
+            <q-td key="cidades">
+              <span v-if="!props.row.cidades?.length" class="text-grey-6">Nenhuma</span>
+              <template v-else>
+                <q-chip
+                  v-for="cidade in props.row.cidades.slice(0, 2)"
+                  :key="cidade.id"
+                  dense
+                  size="sm"
+                >
+                  {{ cidade.nome }}/{{ cidade.uf }}
+                </q-chip>
+                <q-chip v-if="props.row.cidades.length > 2" dense size="sm" outline>
+                  +{{ props.row.cidades.length - 2 }}
+                </q-chip>
+              </template>
+            </q-td>
+
             <q-td key="imagem">
               <q-item>
                 <q-item-section thumbnail>
@@ -78,15 +88,46 @@
             </q-td>
 
             <q-td key="acoes" align="center">
-              <q-btn @click="openEditar(props.row.id)" dense flat icon="visibility">
+              <q-btn
+                @click="openVisualizar(props.row)"
+                dense
+                flat
+                icon="visibility"
+                aria-label="Visualizar registro"
+              >
                 <template v-slot:loading>
                   <q-spinner-hourglass />
                 </template>
               </q-btn>
 
-              <q-btn @click="openExcluir(props.row)" dense flat icon="delete">
+              <q-btn
+                v-if="dominio === 'publicidades'"
+                @click="abrirCidades(props.row)"
+                dense
+                flat
+                icon="location_city"
+                aria-label="Escolher as cidades do anúncio"
+              >
+                <q-tooltip transition-show="flip-right" transition-hide="flip-left">
+                  cidades
+                </q-tooltip>
+              </q-btn>
+
+              <q-btn
+                v-if="dominio === 'publicidades'"
+                @click="arquivar(props.row)"
+                dense
+                flat
+                icon="delete"
+              >
                 <q-tooltip transition-show="flip-right" transition-hide="flip-left">
                   arquivar
+                </q-tooltip>
+              </q-btn>
+
+              <q-btn v-else @click="restaurar(props.row)" dense flat icon="restore_from_trash">
+                <q-tooltip transition-show="flip-right" transition-hide="flip-left">
+                  restaurar
                 </q-tooltip>
               </q-btn>
             </q-td>
@@ -97,7 +138,7 @@
         <template #item="props">
           <div class="q-pa-xs col-xs-12 col-sm-6 col-md-3">
             <q-card>
-              <q-item clickable @click="openEditar(props.row.id)">
+              <q-item clickable @click="openVisualizar(props.row)">
                 <q-item-section avatar>
                   <!-- <q-avatar size="70px">
                     <img v-if="props.row.imagem" :src="props.row.imagem" />
@@ -124,19 +165,18 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import { useQuasar } from 'quasar'
 import { api } from 'boot/axios'
-import MostrarUsuario from 'src/components/usuarios/MostrarUsuario.vue'
-import EditarUsuario from 'src/components/usuarios/EditarUsuario.vue'
-import ExcluirUsuario from 'src/components/usuarios/ExcluirUsuario.vue'
-import DocumentosUsuario from 'src/components/usuarios/DocumentosUsuario.vue'
+import VisualizarRegistro from 'src/components/VisualizarRegistro.vue'
 // import CardPerfilUsuario from 'src/components/usuarios/CardPerfilUsuario.vue'
 import CriarMidia from 'src/components/midia/CriarMidia.vue'
+import CidadesMidia from 'src/components/midia/CidadesMidia.vue'
+
+const $q = useQuasar()
 
 // STATES
 const data = ref([])
 const dominio = ref('publicidades')
-const usuarioSelecionado = ref(null)
-const openPress = ref(null)
 const loading = ref(false)
 const search = ref('')
 const grid = ref(false)
@@ -144,11 +184,23 @@ const grid = ref(false)
 const dialog = reactive({
   editar: false,
   cadastrar: false,
+  cidades: false,
   visualizar: false,
-  excluir: false,
 })
 
-const usuarioId = ref(null)
+const registroVisualizado = ref(null)
+const bannerDasCidades = ref(null)
+
+const abrirCidades = (banner) => {
+  bannerDasCidades.value = banner
+  dialog.cidades = true
+}
+
+// o anúncio nasce sem cidade: logo depois de criar, abre a escolha das cidades
+const aoCriar = async (criado) => {
+  await request()
+  if (criado) abrirCidades(criado)
+}
 
 const pagination = ref({
   page: 1,
@@ -158,6 +210,7 @@ const pagination = ref({
 const columns = [
   { name: 'id', label: 'ID', field: 'id', align: 'left' },
   { name: 'titulo', label: 'Título', field: 'titulo', align: 'left' },
+  { name: 'cidades', label: 'Cidades', field: (row) => row.cidades?.length, align: 'left' },
   { name: 'imagem', label: 'Banner', field: 'path', align: 'left' },
   { name: 'acoes', label: 'Ações', align: 'center' },
 ]
@@ -168,15 +221,34 @@ const clearSearch = () => {
   request()
 }
 
-const openEditar = (id) => {
-  usuarioId.value = id
-  dialog.editar = true
+const openVisualizar = (registro) => {
+  registroVisualizado.value = registro
+  dialog.visualizar = true
 }
 
-const openExcluir = (usuario) => {
-  usuarioSelecionado.value = [usuario]
-  openPress.value = 'arquivar'
-  dialog.excluir = true
+// o banner sai do app e vai para Arquivados (dá para restaurar)
+const arquivar = (banner) => {
+  $q.dialog({
+    title: 'Arquivar',
+    message: `Arquivar o anúncio "${banner.titulo}"? Ele deixa de aparecer no app.`,
+    cancel: true,
+    persistent: true,
+  }).onOk(() => acaoNoBanner(() => api.delete(`publicidades/${banner.id}`)))
+}
+
+const restaurar = (banner) => acaoNoBanner(() => api.post(`publicidades/${banner.id}/restaurar`))
+
+async function acaoNoBanner(chamada) {
+  try {
+    const { data: resposta } = await chamada()
+    $q.notify({ type: 'positive', message: resposta.message })
+    await request()
+  } catch (err) {
+    $q.notify({
+      type: 'warning',
+      message: err.response?.data?.message || 'Erro na operação',
+    })
+  }
 }
 
 const request = async (props) => {
@@ -185,9 +257,9 @@ const request = async (props) => {
   try {
     const response = await api.get(`${dominio.value}`, {
       params: {
-        search: search.value || '',
         page: page,
-        rowsPerPage: rowsPerPage,
+        // 0 = "todos" na tabela; o backend devolve até 50 por página
+        per_page: rowsPerPage || 50,
       },
     })
 

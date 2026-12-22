@@ -1,20 +1,30 @@
 <template>
   <q-page class="q-pa-md">
-    <CriarMotorista @created="onRequest" v-model="dialog.cadastrar" />
-    <EditarUsuario @updated="onRequest" v-model="dialog.editar" :usuarioId="usuarioId" />
-    <MostrarUsuario v-model="dialog.visualizar" />
+    <CriarUsuario tipoUsuario="motorista" @created="onRequest" v-model="dialog.cadastrar" />
+    <MostrarUsuario
+      v-model="dialog.visualizar"
+      :usuario-id="usuarioId"
+      tipoUsuario="motorista"
+      :registro="registroVisualizado"
+      @updated="onRequest"
+    />
+    <EditarUsuario
+      v-model="dialog.editar"
+      :usuario-id="usuarioId"
+      tipoUsuario="motorista"
+      @updated="onRequest"
+    />
     <DocumentosUsuario
       :usuario="usuario"
       :motorista-id="motoristaId"
       v-model="dialog.documentos"
       @updated="onRequest"
     />
-    <MotoristaVeiculos :usuario="usuario" v-model="dialog.veiculos" />
-    <ExcluirUsuario
-      :acao="openPress"
-      :data="usuarioSelecionado"
-      @deleted="onRequest"
-      v-model="dialog.excluir"
+    <MotoristaVeiculos
+      :usuario="usuario"
+      :motorista-id="motoristaId"
+      v-model="dialog.veiculos"
+      @updated="onRequest"
     />
     <q-card>
       <!-- <div class="row wrap justify-between items-start content-start">
@@ -29,7 +39,8 @@
         :rows="usuarios.data"
         :columns="columns"
         row-key="id"
-        :pagination="pagination"
+        v-model:pagination="pagination"
+        :rows-per-page-options="[10, 25, 50]"
         :grid="grid"
         :loading="loading"
         @request="onRequest"
@@ -43,13 +54,14 @@
             debounce="300"
             v-model="search"
             placeholder="Pesquisar"
-            @keyup.enter="buscarDados()"
+            @keyup.enter="aplicarFiltros"
           >
             <template #before>
               <q-btn
                 class="q-mr-sm"
                 icon="person_add_alt"
                 label="CRIAR MOTORISTA"
+                v-if="pode('usuarios.gerenciar')"
                 color="primary"
                 @click="dialog.cadastrar = true"
               />
@@ -59,7 +71,7 @@
                 @update:model-value="
                   (val) => {
                     dominio = val
-                    buscarDados()
+                    aplicarFiltros()
                   }
                 "
                 v-model="dominio"
@@ -84,40 +96,59 @@
             <q-td key="motorista">
               <q-item>
                 <q-item-section top avatar>
-                  <q-avatar v-if="props.row.user.foto_thumbnail">
-                    <img :src="props.row.user.foto" />
+                  <q-avatar v-if="props.row.foto">
+                    <img :src="props.row.foto" />
                   </q-avatar>
                   <q-avatar v-else color="primary" text-color="white">
-                    {{ props.row.user.name.substr(0, 1) }}
+                    {{ props.row.name?.charAt(0) }}
                   </q-avatar>
-                  <q-badge class="q-mt-sm" :color="badgeColor(props.row.user.status)">
-                    {{ props.row.user.status }}
+                  <q-badge class="q-mt-sm" :color="badgeColor(props.row.status)">
+                    {{ props.row.status === 'ativo' ? 'Ativo' : 'Pendente' }}
                   </q-badge>
                 </q-item-section>
 
                 <q-item-section>
-                  <q-item-label class="text-bold"> {{ props.row.user.name }}</q-item-label>
+                  <q-item-label class="text-bold"> {{ props.row.name }}</q-item-label>
                   <q-item-label class="estilo-coluna">
-                    {{ props.row.user.email }}
-                    <div>CPF: {{ props.row.user.cpf }}</div>
-                    <div>TEL: {{ props.row.user.telefone }}</div>
+                    <div v-if="props.row.email">{{ props.row.email }}</div>
+                    <div>CPF: {{ props.row.cpf }}</div>
+                    <div v-if="props.row.telefone">TEL: {{ props.row.telefone }}</div>
                   </q-item-label>
                 </q-item-section>
               </q-item>
             </q-td>
 
             <q-td key="acoes" align="center">
-              <q-btn @click="openEditar(props.row.user.id)" dense flat icon="visibility">
+              <q-btn
+                @click="openVisualizar(props.row)"
+                dense
+                flat
+                icon="visibility"
+                aria-label="Visualizar registro"
+              >
                 <template v-slot:loading>
                   <q-spinner-hourglass />
                 </template>
               </q-btn>
 
               <q-btn
+                v-if="pode('usuarios.gerenciar') && !props.row.deleted_at"
+                @click="openEditar(props.row)"
+                dense
+                flat
+                icon="edit"
+                aria-label="Editar motorista"
+              >
+                <q-tooltip transition-show="flip-right" transition-hide="flip-left">
+                  Editar
+                </q-tooltip>
+              </q-btn>
+
+              <q-btn
                 @click="
                   () => {
                     dialog.documentos = true
-                    usuario = props.row.user
+                    usuario = props.row
                     motoristaId = props.row.id
                   }
                 "
@@ -133,7 +164,8 @@
                 @click="
                   () => {
                     dialog.veiculos = true
-                    usuario = props.row.user
+                    usuario = props.row
+                    motoristaId = props.row.id
                   }
                 "
                 dense
@@ -142,12 +174,6 @@
               >
                 <q-tooltip transition-show="flip-right" transition-hide="flip-left">
                   Veículos
-                </q-tooltip>
-              </q-btn>
-
-              <q-btn @click="openExcluir(props.row)" dense flat icon="delete">
-                <q-tooltip transition-show="flip-right" transition-hide="flip-left">
-                  arquivar
                 </q-tooltip>
               </q-btn>
             </q-td>
@@ -159,12 +185,13 @@
 </template>
 
 <script setup>
+import { useAuthStore } from 'src/stores/auth'
+const { pode } = useAuthStore()
 import { ref, reactive, onMounted } from 'vue'
 import { api } from 'boot/axios'
-import CriarMotorista from 'src/components/motorista/CriarMotorista.vue'
+import CriarUsuario from 'src/components/usuarios/CriarUsuario.vue'
 import MostrarUsuario from 'src/components/usuarios/MostrarUsuario.vue'
 import EditarUsuario from 'src/components/usuarios/EditarUsuario.vue'
-import ExcluirUsuario from 'src/components/usuarios/ExcluirUsuario.vue'
 import DocumentosUsuario from 'src/components/usuarios/DocumentosUsuario.vue'
 import MotoristaVeiculos from 'src/components/motorista/MotoristaVeiculos.vue'
 
@@ -175,8 +202,6 @@ const usuarios = ref({
 })
 
 const dominio = ref('motoristas')
-const usuarioSelecionado = ref(null)
-const openPress = ref(null)
 const loading = ref(false)
 const search = ref('')
 const grid = ref(false)
@@ -185,18 +210,19 @@ const dialog = reactive({
   editar: false,
   cadastrar: false,
   visualizar: false,
-  excluir: false,
   veiculos: false,
   documentos: false,
 })
 
 const usuarioId = ref(null)
+const registroVisualizado = ref(null)
 const usuario = ref({})
 const motoristaId = ref(null)
 
 const pagination = ref({
   page: 1,
-  rowsPerPage: 5,
+  rowsPerPage: 10,
+  rowsNumber: 0,
 })
 
 const columns = [
@@ -206,9 +232,7 @@ const columns = [
 ]
 
 const badgeColor = (status) => {
-  if (status === 'aprovado') return 'green'
-  if (status === 'suspenso') return 'orange'
-  if (status === 'banido') return 'red'
+  return status === 'ativo' ? 'green' : 'warning'
 }
 
 // const toggleGrid = () => {
@@ -217,19 +241,23 @@ const badgeColor = (status) => {
 
 const clearSearch = () => {
   search.value = ''
+  aplicarFiltros()
+}
+
+const aplicarFiltros = () => {
   pagination.value.page = 1
   buscarDados()
 }
 
-const openEditar = (id) => {
-  usuarioId.value = id
-  dialog.editar = true
+const openVisualizar = (registro) => {
+  usuarioId.value = registro.id
+  registroVisualizado.value = registro
+  dialog.visualizar = true
 }
 
-const openExcluir = (usuario) => {
-  usuarioSelecionado.value = [usuario]
-  openPress.value = 'arquivar'
-  dialog.excluir = true
+const openEditar = (registro) => {
+  usuarioId.value = registro.id
+  dialog.editar = true
 }
 
 const buscarDados = async (props) => {
@@ -253,7 +281,7 @@ const buscarDados = async (props) => {
 
     pagination.value.rowsNumber = data.total
     pagination.value.page = data.current_page
-    pagination.value.rowsPerPage = data.per_page === data.total ? 0 : data.per_page
+    pagination.value.rowsPerPage = data.per_page
   } catch (error) {
     console.error(error)
   } finally {

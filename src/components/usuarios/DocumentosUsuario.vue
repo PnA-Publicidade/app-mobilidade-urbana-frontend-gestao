@@ -1,10 +1,27 @@
 <template>
   <section>
-    <SubirArquivo
+    <SubirNadaConsta
+      v-if="documentoSelecionado.tipo_documento === 'nada_consta'"
       @updated="onDocumentoUpdated"
       v-model="dialog.envairArquivo"
       :motorista-id="motoristaId"
       :documento="documentoSelecionado"
+    />
+    <SubirArquivo
+      v-else-if="!documentoSelecionado.possui_dados_crlv"
+      @updated="onDocumentoUpdated"
+      v-model="dialog.envairArquivo"
+      :motorista-id="motoristaId"
+      :documento="documentoSelecionado"
+    />
+    <SubirCrlv
+      v-else
+      @updated="onDocumentoUpdated"
+      v-model="dialog.envairArquivo"
+      :motorista-id="motoristaId"
+      :documento="documentoSelecionado"
+      :veiculos="veiculos"
+      :solicitacoes="solicitacoesCrlv"
     />
     <q-dialog v-model="model" @before-show="beforeShow" @before-hide="onBeforeHide">
       <q-card class="documentos-usuario-dialog" style="width: 600px; max-width: 50vw">
@@ -26,11 +43,13 @@
           :class="{ 'documentos-carregando': carregandoDocumentos }"
           bordered
           flat
-          :rows="data"
+          :rows="linhas"
           :columns="columns"
           :loading="carregandoDocumentos"
           no-data-label="Nenhum documento disponível."
-          row-key="tipo_documento"
+          :row-key="(row) => row.chave || row.tipo_documento"
+          :pagination="{ rowsPerPage: 0 }"
+          :rows-per-page-options="[0]"
           hide-bottom
           hide-header
         >
@@ -57,10 +76,37 @@
                     <q-item-label class="estilo-coluna" caption>
                       {{ props.row.descricao }}
                     </q-item-label>
+                    <q-item-label v-if="props.row.legado" caption
+                      >Documento anterior sem veículo identificado</q-item-label
+                    >
+                    <q-item-label v-if="props.row.nova_solicitacao" caption class="text-primary">
+                      Novo veículo enviado pelo app ·
+                      {{ props.row.solicitacao_veiculo?.categoria === 'moto' ? 'Moto' : 'Carro' }}
+                      · {{ props.row.solicitacao_veiculo?.formato === 'digital' ? 'PDF' : 'Foto' }}
+                    </q-item-label>
+                    <q-item-label v-if="props.row.sem_veiculo" caption
+                      >Envie o CRLV para cadastrar o veículo.</q-item-label
+                    >
                     <q-item-label caption>
+                      <div
+                        v-if="
+                          props.row.tipo_documento === 'crlv' &&
+                          !props.row.legado &&
+                          badgesCrlv.length
+                        "
+                        class="row q-gutter-xs"
+                      >
+                        <q-badge
+                          v-for="badge in badgesCrlv"
+                          :key="badge.status"
+                          :color="badgeColor(badge.status)"
+                          :label="`${badge.label} ${badge.quantidade}`"
+                        />
+                      </div>
                       <q-badge
+                        v-else
                         :color="badgeColor(props.row.status)"
-                        :label="props.row.status ? props.row.status : 'Não enviado'"
+                        :label="props.row.status ? formatarStatus(props.row.status) : 'Não enviado'"
                       />
                     </q-item-label>
                   </q-item-section>
@@ -139,7 +185,7 @@
                     v-if="
                       !carregandoDocumentos &&
                       !erroCarregamento &&
-                      visibilidadeBotoes(props.row.status, 'upload')
+                      visibilidadeBotoes(props.row.status, 'upload', props.row)
                     "
                     @click="abrirEnvio(props.row)"
                     :color="props.row.id ? 'black' : 'grey'"
@@ -147,10 +193,10 @@
                     round
                     dense
                     :aria-label="
-                      props.row.status === 'em_analise'
-                        ? 'Expandir documento'
-                        : props.row.status === 'reprovado'
-                          ? 'Reenviar documento'
+                      !props.row.id && props.row.status === 'reprovado'
+                        ? 'Reenviar documento'
+                        : props.row.id
+                          ? 'Expandir documento'
                           : 'Enviar documento'
                     "
                   >
@@ -160,10 +206,10 @@
                     />
                     <q-tooltip transition-show="flip-right" transition-hide="flip-left">
                       {{
-                        props.row.status === 'em_analise'
-                          ? 'Expandir documento'
-                          : props.row.status === 'reprovado'
-                            ? 'Reenviar documento'
+                        !props.row.id && props.row.status === 'reprovado'
+                          ? 'Reenviar documento'
+                          : props.row.id
+                            ? 'Expandir documento'
                             : 'Enviar arquivo'
                       }}
                     </q-tooltip>
@@ -187,12 +233,17 @@
 </template>
 
 <script setup>
+import { useAuthStore } from 'src/stores/auth'
+const { pode } = useAuthStore()
 import { computed, ref } from 'vue'
 import { exportFile, useQuasar } from 'quasar'
 import { api } from 'boot/axios'
+import { formatarStatus } from 'src/utils/status'
 import CardPerfilUsuario from 'src/components/usuarios/CardPerfilUsuario.vue'
 import JanelaConfirmacao from 'src/components/JanelaConfirmacao.vue'
 import SubirArquivo from 'src/components/motorista/SubirArquivo.vue'
+import SubirCrlv from 'src/components/motorista/SubirCrlv.vue'
+import SubirNadaConsta from 'src/components/motorista/SubirNadaConsta.vue'
 import ReprovarDocumento from 'src/components/motorista/ReprovarDocumento.vue'
 
 const iconeExpandir = 'M14 4h6v6h-2V6h-4V4zM4 14h2v4h4v2H4v-6z'
@@ -226,6 +277,39 @@ const dialog = ref({
 })
 
 const data = ref([])
+const veiculos = ref([])
+// CRLVs de veículo novo enviados pelo app que ainda não viraram veículo (em análise ou
+// reprovados): em vez de uma linha cada, entram na linha do CRLV e nas setas do diálogo
+const solicitacoesCrlv = computed(() =>
+  data.value.filter((doc) => doc.nova_solicitacao && !doc.veiculo_id),
+)
+// os aprovados já aparecem pelo veículo; sem veículo, a linha mostra o pedido mais recente
+const linhas = computed(() =>
+  data.value
+    .filter((doc) => !doc.nova_solicitacao)
+    .map((doc) => (doc.sem_veiculo && solicitacoesCrlv.value[0]) || doc),
+)
+const badgesCrlv = computed(() => {
+  const documentos = [
+    ...veiculos.value.map(
+      (veiculo) =>
+        veiculo.ultimo_crlv ||
+        data.value.find((doc) => doc.tipo_documento === 'crlv' && doc.veiculo_id === veiculo.id),
+    ),
+    ...solicitacoesCrlv.value,
+  ]
+  return [
+    { status: 'aprovado', label: 'Aprovado' },
+    { status: 'reprovado', label: 'Reprovado' },
+    { status: 'em_analise', label: 'Em análise' },
+    { status: null, label: 'Não enviado' },
+  ]
+    .map((badge) => ({
+      ...badge,
+      quantidade: documentos.filter((doc) => (doc?.status || null) === badge.status).length,
+    }))
+    .filter((badge) => badge.quantidade > 0)
+})
 const carregandoDocumentos = ref(false)
 const erroCarregamento = ref(false)
 const baixandoDocumento = ref(null)
@@ -244,6 +328,7 @@ const columns = [
 
 function beforeShow() {
   data.value = []
+  veiculos.value = []
   getMotoristaDocumentos()
 }
 
@@ -255,19 +340,24 @@ function abrirEnvio(documento) {
 function onBeforeHide() {
   documentosVersion++
   data.value = []
+  veiculos.value = []
   carregandoDocumentos.value = false
   erroCarregamento.value = false
 }
 
-function visibilidadeBotoes(status, tipo) {
+function visibilidadeBotoes(status, tipo, documento) {
   switch (tipo) {
     case 'reprovar':
-      return status === 'em_analise' || status === 'aprovado'
+      return pode('documentos.analisar') && (status === 'em_analise' || status === 'aprovado')
     case 'aprovar':
-      return status === 'em_analise' || status === 'reprovado'
+      return pode('documentos.analisar') && (status === 'em_analise' || status === 'reprovado')
 
     case 'upload':
-      return !status || status === 'reprovado' || status === 'em_analise'
+      if (documento?.id) return true
+      return (
+        pode('documentos.analisar') &&
+        (!status || status === 'reprovado' || status === 'em_analise')
+      )
 
     default:
       return false
@@ -324,7 +414,7 @@ async function mudarStatusDocumento(status) {
   } catch (err) {
     console.log(err, 'err')
     // model.value = false
-    $q.notify({ type: 'negative', message: err.message })
+    $q.notify({ type: 'negative', message: err.response?.data?.message || err.message })
   } finally {
     // model.value = false
   }
@@ -346,6 +436,7 @@ const getMotoristaDocumentos = async () => {
     })
     if (version !== documentosVersion) return
     data.value = response.data.data
+    veiculos.value = response.data.veiculos || []
   } catch (error) {
     if (version === documentosVersion) {
       erroCarregamento.value = true

@@ -27,7 +27,7 @@
           <q-card-section>
             <div class="row">
               <!-- INPUTS -->
-              <div class="col-md-6 col-12">
+              <div class="col-12">
                 <q-item>
                   <q-input
                     class="full-width"
@@ -35,7 +35,7 @@
                     label="Título"
                     outlined
                     dense
-                    maxlength="255"
+                    maxlength="120"
                     :disable="enviando"
                     :rules="[(val) => (val && val.length >= 3) || 'Campo obrigatório']"
                   />
@@ -50,12 +50,12 @@
               v-model="file"
               label="Selecione o arquivo"
               counter
-              accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
               :max-files="1"
-              :max-file-size="12337152"
+              :max-file-size="TAMANHO_MAXIMO"
               :disable="enviando"
               :rules="[(val) => !!val || 'Selecione uma imagem']"
-              hint="JPG ou PNG de até 12048 KB"
+              hint="JPG, PNG ou WEBP de até 5 MB, no formato 2,4 : 1 (ex.: 1200 × 500)"
               @rejected="arquivoRejeitado"
             >
               <template v-slot:before>
@@ -106,10 +106,14 @@ const model = computed({
   set: (val) => emit('update:modelValue', val),
 })
 
+// o mesmo limite do backend (PUBLICIDADE_TAMANHO_MAXIMO_KB)
+const TAMANHO_MAXIMO = 5 * 1024 * 1024
+
 // STATE
 const file = ref(null)
 const enviando = ref(false)
 
+// as cidades onde o anúncio aparece são escolhidas depois, na lista (botão Cidades)
 const banner = reactive({
   titulo: '',
 })
@@ -117,14 +121,12 @@ const banner = reactive({
 // LIFECYCLE
 async function beforeHide() {
   file.value = null
-  Object.assign(banner, {
-    titulo: '',
-  })
+  Object.assign(banner, { titulo: '' })
 }
 
 // ACTION
 function arquivoRejeitado() {
-  $q.notify({ type: 'negative', message: 'Selecione uma imagem JPG ou PNG de até 12048 KB.' })
+  $q.notify({ type: 'negative', message: 'Selecione uma imagem JPG, PNG ou WEBP de até 5 MB.' })
 }
 
 async function request() {
@@ -146,7 +148,7 @@ async function request() {
       message: res.data.message,
     })
 
-    emit('updated')
+    emit('updated', res.data.data)
     model.value = false
   } catch (err) {
     $q.notify({

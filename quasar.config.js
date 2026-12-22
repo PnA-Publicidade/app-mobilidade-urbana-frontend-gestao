@@ -47,14 +47,36 @@ export default defineConfig((/* ctx */) => {
 
       // publicPath: '/',
       // analyze: true,
-      // env: {},
+      envFilter: (env = {}) => ({
+        ...env,
+        REVERB_APP_KEY: env.REVERB_APP_KEY || process.env.REVERB_APP_KEY || '',
+        REVERB_HOST: env.REVERB_HOST || process.env.REVERB_HOST || '',
+        REVERB_PORT: env.REVERB_PORT || process.env.REVERB_PORT || '8080',
+        REVERB_SCHEME: env.REVERB_SCHEME || process.env.REVERB_SCHEME || 'http',
+      }),
       // rawDefine: {}
       // ignorePublicFolder: true,
       // minify: false,
       // polyfillModulePreload: true,
       // distDir
 
-      // extendViteConf (viteConf) {},
+      // Evita que o dev server caia com "read ECONNRESET" (Windows) quando o
+      // navegador fecha abruptamente uma conexão (reload de aba, HMR WebSocket).
+      extendViteConf(viteConf) {
+        viteConf.plugins = viteConf.plugins || []
+        viteConf.plugins.push({
+          name: 'ignore-socket-reset',
+          configureServer(server) {
+            server.httpServer?.on('connection', (socket) => {
+              socket.on('error', (err) => {
+                if (err.code !== 'ECONNRESET' && err.code !== 'EPIPE') {
+                  console.error('[socket]', err)
+                }
+              })
+            })
+          },
+        })
+      },
       // viteVuePluginOptions: {},
 
       vitePlugins: [
@@ -75,6 +97,8 @@ export default defineConfig((/* ctx */) => {
     devServer: {
       // https: true,
       port: 8081, // A porta 8080 pertence ao WebSocket do Laravel Reverb.
+      // portas fixas: gestão 8081, motorista 8082, passageiro 8083. Ocupada = erro, nunca outra porta.
+      strictPort: true,
       open: true, // opens browser window automatically
     },
 
@@ -83,7 +107,7 @@ export default defineConfig((/* ctx */) => {
       config: {},
 
       // iconSet: 'material-icons', // Quasar icon set
-      // lang: 'en-US', // Quasar language pack
+      lang: 'pt-BR', // textos padrão das tabelas e diálogos em português
 
       // For special cases outside of where the auto-import strategy can have an impact
       // (like functional components as one of the examples),

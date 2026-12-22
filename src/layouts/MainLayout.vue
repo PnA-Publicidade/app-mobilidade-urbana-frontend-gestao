@@ -1,5 +1,5 @@
 <template>
-  <q-layout view="hHh lpR fFf" class="bg-grey-1">
+  <q-layout view="hHh LpR fFf" class="bg-grey-1">
     <q-header elevated class="bg-white text-grey-8 q-py-xs" height-hint="58">
       <q-toolbar>
         <q-btn flat dense round @click="toggleLeftDrawer" aria-label="Menu" icon="menu" />
@@ -20,17 +20,44 @@
           <q-btn round dense flat color="grey-8" icon="message" v-if="$q.screen.gt.sm">
             <q-tooltip>Messages</q-tooltip>
           </q-btn>
+          <q-btn
+            round
+            dense
+            flat
+            color="grey-8"
+            :icon="$q.dark.isActive ? 'light_mode' : 'dark_mode'"
+            :aria-label="$q.dark.isActive ? 'Usar o modo claro' : 'Usar o modo escuro'"
+            @click="alternarTema"
+          >
+            <q-tooltip>{{ $q.dark.isActive ? 'Modo claro' : 'Modo escuro' }}</q-tooltip>
+          </q-btn>
           <q-btn round dense flat color="grey-8" icon="notifications">
             <q-badge color="red" text-color="white" floating> 2 </q-badge>
             <q-tooltip>Notifications</q-tooltip>
           </q-btn>
-          <q-btn round flat>
-            <q-avatar v-if="user?.foto_thumbnail" size="26px">
-              <img :src="user?.foto_thumbnail" />
+          <q-btn round flat aria-label="Conta do gestor">
+            <q-avatar v-if="user?.foto" size="26px">
+              <img :src="user.foto" />
             </q-avatar>
             <q-avatar v-else color="primary" text-color="white">
-              {{ user.name.substr(0, 1) }}
+              {{ user?.name?.charAt(0) }}
             </q-avatar>
+            <q-menu>
+              <q-list style="min-width: 200px">
+                <q-item>
+                  <q-item-section>
+                    <q-item-label class="text-weight-bold">{{ user?.name }}</q-item-label>
+                    <q-item-label caption>{{ user?.email }}</q-item-label>
+                    <q-item-label caption>{{ user?.perfil_acesso_nome }}</q-item-label>
+                  </q-item-section>
+                </q-item>
+                <q-separator />
+                <q-item clickable role="button" :disable="saindo" @click="logout" v-close-popup>
+                  <q-item-section avatar><q-icon name="logout" /></q-item-section>
+                  <q-item-section>Sair</q-item-section>
+                </q-item>
+              </q-list>
+            </q-menu>
           </q-btn>
         </div>
       </q-toolbar>
@@ -48,92 +75,105 @@
             </q-item-section>
           </q-item>
 
-          <q-expansion-item label="Menu Levels">
-            <template #header>
-              <q-item-section class="q-pl-md" thumbnail>
-                <q-icon name="settings" :color="$q.dark.isActive ? 'white' : 'grey'" />
-              </q-item-section>
-              <q-item-section>
-                <q-item-label class="q-pl-md">Gestão</q-item-label>
-              </q-item-section>
-            </template>
-
-            <q-item
-              clickable
-              @click="$router.push('/produtos-corridas')"
-              class="q-ml-xl"
-              active-class="q-item-no-link-highlighting"
+          <q-expansion-item
+            v-if="pode('configuracoes.gerenciar')"
+            icon="settings"
+            label="Configurações"
+          >
+            <q-item clickable to="/produtos-corridas" class="q-pl-xl"
+              ><q-item-section avatar><q-icon name="apps" /></q-item-section
+              ><q-item-section>Produtos</q-item-section></q-item
             >
-              <q-item-section class="q-pl-md" thumbnail>
-                <q-icon name="apps" :color="$q.dark.isActive ? 'white' : 'grey'" />
-              </q-item-section>
-              <q-item-section>
-                <q-item-label>Produtos</q-item-label>
-              </q-item-section>
-            </q-item>
-
-            <q-item
-              clickable
-              @click="$router.push('/produto-categorias')"
-              class="q-ml-xl"
-              active-class="q-item-no-link-highlighting"
+            <q-item clickable to="/produto-categorias" class="q-pl-xl"
+              ><q-item-section avatar><q-icon name="category" /></q-item-section
+              ><q-item-section>Categorias</q-item-section></q-item
             >
-              <q-item-section class="q-pl-md" thumbnail>
-                <q-icon name="category" :color="$q.dark.isActive ? 'white' : 'grey'" />
-              </q-item-section>
-              <q-item-section>
-                <q-item-label>Produto categorias</q-item-label>
-              </q-item-section>
-            </q-item>
-
-            <q-item
-              clickable
-              @click="$router.push('/tarifas')"
-              class="q-ml-xl"
-              active-class="q-item-no-link-highlighting"
+            <q-expansion-item
+              icon="speed"
+              label="Taxas dos motoristas"
+              :header-inset-level="0.4"
+              :content-inset-level="0.6"
+              :default-opened="$route.path.startsWith('/taxas-motoristas')"
             >
-              <q-item-section class="q-pl-md" thumbnail>
-                <q-icon name="attach_money" :color="$q.dark.isActive ? 'white' : 'grey'" />
-              </q-item-section>
-              <q-item-section>
-                <q-item-label>Tarifas</q-item-label>
-              </q-item-section>
-            </q-item>
-
-            <!-- <q-expansion-item :header-inset-level="0.85" label="Level 2">
-              <q-item
-                class="q-ml-xl"
-                style="margin-left: 55px !important"
-                active-class="q-item-no-link-highlighting"
+              <q-item clickable exact to="/taxas-motoristas" class="q-pl-xl"
+                ><q-item-section avatar><q-icon name="tune" /></q-item-section
+                ><q-item-section>Mínimos</q-item-section></q-item
               >
-                <q-item-section>
-                  <q-item-label>Level 2.1</q-item-label>
-                </q-item-section>
-              </q-item>
-              <q-expansion-item :header-inset-level="1" label="Level 2.2">
-                <q-item
-                  style="margin-left: 65px !important"
-                  active-class="q-item-no-link-highlighting"
-                >
-                  <q-item-section>
-                    <q-item-label>Level 2.2.1</q-item-label>
-                  </q-item-section>
-                </q-item>
-                <q-item
-                  style="margin-left: 65px !important"
-                  active-class="q-item-no-link-highlighting"
-                >
-                  <q-item-section>
-                    <q-item-label>Level 2.2.2</q-item-label>
-                  </q-item-section>
-                </q-item>
-              </q-expansion-item>
-            </q-expansion-item> -->
+              <q-item clickable to="/taxas-motoristas/excecoes" class="q-pl-xl"
+                ><q-item-section avatar><q-icon name="rule" /></q-item-section
+                ><q-item-section>Exceções</q-item-section></q-item
+              >
+              <q-item clickable to="/taxas-motoristas/desempenho" class="q-pl-xl"
+                ><q-item-section avatar><q-icon name="leaderboard" /></q-item-section
+                ><q-item-section>Desempenho</q-item-section></q-item
+              >
+              <q-item clickable to="/taxas-motoristas/restricoes" class="q-pl-xl"
+                ><q-item-section avatar><q-icon name="block" /></q-item-section
+                ><q-item-section>Restrições</q-item-section></q-item
+              >
+            </q-expansion-item>
+            <q-item clickable to="/gorjeta" class="q-pl-xl"
+              ><q-item-section avatar><q-icon name="volunteer_activism" /></q-item-section
+              ><q-item-section>Gorjeta</q-item-section></q-item
+            >
+            <q-item clickable to="/despacho" class="q-pl-xl"
+              ><q-item-section avatar><q-icon name="alt_route" /></q-item-section
+              ><q-item-section>Despacho de chamadas</q-item-section></q-item
+            >
+            <q-item clickable to="/dinamica" class="q-pl-xl"
+              ><q-item-section avatar><q-icon name="local_fire_department" /></q-item-section
+              ><q-item-section>Preço dinâmico</q-item-section></q-item
+            >
+            <q-item clickable to="/tarifas" class="q-pl-xl"
+              ><q-item-section avatar><q-icon name="attach_money" /></q-item-section
+              ><q-item-section>Tarifas</q-item-section></q-item
+            >
+            <q-item clickable to="/cupons" class="q-pl-xl"
+              ><q-item-section avatar><q-icon name="confirmation_number" /></q-item-section
+              ><q-item-section>Cupons</q-item-section></q-item
+            >
+            <q-item clickable to="/avatares" class="q-pl-xl"
+              ><q-item-section avatar><q-icon name="face" /></q-item-section
+              ><q-item-section>Avatares</q-item-section></q-item
+            >
+            <q-expansion-item
+              icon="star"
+              label="Avaliações"
+              :header-inset-level="0.4"
+              :content-inset-level="0.6"
+              :default-opened="$route.path.startsWith('/avaliacoes')"
+            >
+              <q-item clickable exact to="/avaliacoes" class="q-pl-xl"
+                ><q-item-section avatar><q-icon name="tune" /></q-item-section
+                ><q-item-section>Nota e faixas</q-item-section></q-item
+              >
+              <q-item clickable to="/avaliacoes/selos" class="q-pl-xl"
+                ><q-item-section avatar><q-icon name="military_tech" /></q-item-section
+                ><q-item-section>Selos</q-item-section></q-item
+              >
+              <q-item clickable to="/avaliacoes/dicas" class="q-pl-xl"
+                ><q-item-section avatar><q-icon name="lightbulb" /></q-item-section
+                ><q-item-section>Dicas</q-item-section></q-item
+              >
+            </q-expansion-item>
+            <q-item clickable to="/cidades" class="q-pl-xl"
+              ><q-item-section avatar><q-icon name="location_city" /></q-item-section
+              ><q-item-section>Cidades</q-item-section></q-item
+            >
           </q-expansion-item>
-
+          <q-expansion-item
+            v-if="pode('regras.gerenciar')"
+            icon="admin_panel_settings"
+            label="Administração"
+          >
+            <q-item clickable to="/administracao/regras" class="q-pl-xl"
+              ><q-item-section avatar><q-icon name="rule" /></q-item-section
+              ><q-item-section>Regras</q-item-section></q-item
+            >
+          </q-expansion-item>
           <q-separator class="q-my-md" />
 
-          <q-item v-ripple clickable>
+          <q-item v-ripple clickable :disable="saindo" @click="logout">
             <q-item-section avatar>
               <q-icon color="grey" name="exit_to_app" />
             </q-item-section>
@@ -154,7 +194,10 @@
 <script>
 import { fabYoutube } from '@quasar/extras/fontawesome-v6'
 import { useAuthStore } from 'src/stores/auth'
+import { salvarTema } from 'src/utils/tema'
+import { useQuasar } from 'quasar'
 import { ref, computed } from 'vue'
+import { useRouter } from 'vue-router'
 export default {
   name: 'MyLayout',
 
@@ -166,25 +209,121 @@ export default {
       leftDrawerOpen.value = !leftDrawerOpen.value
     }
 
+    const $q = useQuasar()
+
+    // claro ou escuro; a escolha fica salva no navegador (ver src/utils/tema.js)
+    function alternarTema() {
+      $q.dark.toggle()
+      salvarTema($q.dark.isActive)
+    }
+
     const authStore = useAuthStore()
     const user = computed(() => authStore.user)
+    const router = useRouter()
+    const saindo = ref(false)
+
+    async function logout() {
+      if (saindo.value) return
+      saindo.value = true
+      try {
+        await authStore.logout()
+      } catch {
+        // O estado local é limpo mesmo se o servidor estiver indisponível.
+      } finally {
+        saindo.value = false
+        await router.replace('/login')
+      }
+    }
 
     return {
       user,
+      alternarTema,
+      pode: authStore.pode,
+      saindo,
+      logout,
       fabYoutube,
       leftDrawerOpen,
       search,
       toggleLeftDrawer,
 
-      links1: [
-        { icon: 'groups_2', text: 'Usuarios', to: '/usuarios' },
-        { icon: 'directions_car', text: 'Veículos', to: '/veiculos' },
-        { icon: 'group', text: 'Motoristas', to: '/motoristas' },
-        { icon: 'groups_2', text: 'Passageiros', to: '/passageiros' },
-        { icon: 'no_crash', text: 'Corridas', to: '/corridas' },
-        { icon: 'help_center', text: 'Central de ajuda', to: '/usuarios1' },
-        { icon: 'photo', text: 'Central de publicidade', to: '/publicidades' },
-      ],
+      links1: computed(() =>
+        [
+          {
+            icon: 'manage_accounts',
+            text: 'Gestores',
+            to: '/gestores',
+            permissao: 'gestores.gerenciar',
+          },
+          {
+            icon: 'directions_car',
+            text: 'Veículos',
+            to: '/veiculos',
+            permissao: 'veiculos.consultar',
+          },
+          {
+            icon: 'fact_check',
+            text: 'Modelos de veículos',
+            to: '/modelos-veiculos',
+            permissao: 'veiculos.consultar',
+          },
+          { icon: 'group', text: 'Motoristas', to: '/motoristas', permissao: 'usuarios.consultar' },
+          {
+            icon: 'sensors',
+            text: 'Motoristas online',
+            to: '/motoristas-online',
+            permissao: 'usuarios.consultar',
+          },
+          {
+            icon: 'verified',
+            text: 'Aprovação de documentos',
+            to: '/aprovacao-documentos',
+            permissao: 'documentos.consultar',
+          },
+          {
+            icon: 'account_balance_wallet',
+            text: 'Motoristas saldo',
+            to: '/motoristas-saldo',
+            permissao: 'financeiro.consultar',
+          },
+          {
+            icon: 'payments',
+            text: 'Ganhos',
+            to: '/motoristas-ganhos',
+            permissao: 'financeiro.consultar',
+          },
+          {
+            icon: 'account_balance',
+            text: 'Ganhos da plataforma',
+            to: '/plataforma-ganhos',
+            permissao: 'financeiro.consultar',
+          },
+          {
+            icon: 'groups_2',
+            text: 'Passageiros',
+            to: '/passageiros',
+            permissao: 'usuarios.consultar',
+          },
+          { icon: 'no_crash', text: 'Corridas', to: '/corridas', permissao: 'corridas.consultar' },
+          {
+            icon: 'directions_car',
+            text: 'Corridas em andamento',
+            to: '/corridas-em-andamento',
+            permissao: 'corridas.consultar',
+          },
+          {
+            icon: 'help_center',
+            text: 'Central de ajuda',
+            to: '/central-ajuda',
+            permissao: 'ajuda.gerenciar',
+          },
+          {
+            icon: 'photo',
+            text: 'Central de publicidade',
+            to: '/publicidades',
+            permissao: 'configuracoes.gerenciar',
+          },
+        ].filter((link) => authStore.pode(link.permissao)),
+      ),
       links2: [
         { icon: 'folder', text: 'Library' },
         { icon: 'restore', text: 'History' },
